@@ -1,0 +1,1059 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "11986499343651941973"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {
+        "description": "Region for everything. West Europe unless the office prefers another."
+      }
+    },
+    "accessEmails": {
+      "type": "array",
+      "defaultValue": [],
+      "metadata": {
+        "description": "Email addresses (Microsoft 365 sign-in names) of the people who may open the app. The person deploying always gets access."
+      }
+    },
+    "modelStartHour": {
+      "type": "int",
+      "defaultValue": 2,
+      "minValue": 0,
+      "maxValue": 23,
+      "metadata": {
+        "description": "Hour of the day, office time, when the model server starts to read the day's documents."
+      }
+    },
+    "modelMaxHours": {
+      "type": "int",
+      "defaultValue": 3,
+      "minValue": 1,
+      "maxValue": 12,
+      "metadata": {
+        "description": "The longest the model server may run in one day, in hours."
+      }
+    },
+    "timeZone": {
+      "type": "string",
+      "defaultValue": "Europe/Amsterdam",
+      "metadata": {
+        "description": "Office time zone, IANA name, used by the app."
+      }
+    },
+    "timeZoneWindows": {
+      "type": "string",
+      "defaultValue": "W. Europe Standard Time",
+      "metadata": {
+        "description": "The same time zone, Windows name, used by the Logic App safety stop."
+      }
+    },
+    "appImage": {
+      "type": "string",
+      "defaultValue": "ghcr.io/hamzabass16/family-office-app:latest",
+      "metadata": {
+        "description": "Container image of the app."
+      }
+    }
+  },
+  "variables": {
+    "suffix": "[take(uniqueString(subscription().id, resourceGroup().id), 6)]",
+    "cleanEmails": "[filter(map(parameters('accessEmails'), lambda('email', trim(toLower(string(lambdaVariables('email')))))), lambda('email', not(empty(lambdaVariables('email')))))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "network",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "12690831978437528713"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "addressSpace": "10.40.0.0/16",
+            "appsPrefix": "10.40.0.0/23",
+            "modelPrefix": "10.40.2.0/28",
+            "modelPrivateIp": "10.40.2.4",
+            "modelPort": 11434
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Network/networkSecurityGroups",
+              "apiVersion": "2024-05-01",
+              "name": "nsg-model",
+              "location": "[parameters('location')]",
+              "properties": {
+                "securityRules": [
+                  {
+                    "name": "allow-app-to-model",
+                    "properties": {
+                      "priority": 100,
+                      "direction": "Inbound",
+                      "access": "Allow",
+                      "protocol": "Tcp",
+                      "sourceAddressPrefix": "[variables('appsPrefix')]",
+                      "sourcePortRange": "*",
+                      "destinationAddressPrefix": "[variables('modelPrefix')]",
+                      "destinationPortRange": "[string(variables('modelPort'))]"
+                    }
+                  },
+                  {
+                    "name": "deny-everything-else-in",
+                    "properties": {
+                      "priority": 4000,
+                      "direction": "Inbound",
+                      "access": "Deny",
+                      "protocol": "*",
+                      "sourceAddressPrefix": "*",
+                      "sourcePortRange": "*",
+                      "destinationAddressPrefix": "*",
+                      "destinationPortRange": "*"
+                    }
+                  },
+                  {
+                    "name": "allow-https-out",
+                    "properties": {
+                      "priority": 100,
+                      "direction": "Outbound",
+                      "access": "Allow",
+                      "protocol": "Tcp",
+                      "sourceAddressPrefix": "[variables('modelPrefix')]",
+                      "sourcePortRange": "*",
+                      "destinationAddressPrefix": "Internet",
+                      "destinationPortRange": "443"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Network/virtualNetworks",
+              "apiVersion": "2024-05-01",
+              "name": "vnet-family-office",
+              "location": "[parameters('location')]",
+              "properties": {
+                "addressSpace": {
+                  "addressPrefixes": [
+                    "[variables('addressSpace')]"
+                  ]
+                },
+                "subnets": [
+                  {
+                    "name": "apps",
+                    "properties": {
+                      "addressPrefix": "[variables('appsPrefix')]",
+                      "delegations": [
+                        {
+                          "name": "container-apps",
+                          "properties": {
+                            "serviceName": "Microsoft.App/environments"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "model",
+                    "properties": {
+                      "addressPrefix": "[variables('modelPrefix')]",
+                      "networkSecurityGroup": {
+                        "id": "[resourceId('Microsoft.Network/networkSecurityGroups', 'nsg-model')]"
+                      },
+                      "defaultOutboundAccess": true
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/networkSecurityGroups', 'nsg-model')]"
+              ]
+            }
+          ],
+          "outputs": {
+            "appsSubnetId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Network/virtualNetworks', 'vnet-family-office'), '2024-05-01').subnets[0].id]"
+            },
+            "modelSubnetId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Network/virtualNetworks', 'vnet-family-office'), '2024-05-01').subnets[1].id]"
+            },
+            "modelPrivateIp": {
+              "type": "string",
+              "value": "[variables('modelPrivateIp')]"
+            },
+            "modelPort": {
+              "type": "int",
+              "value": "[variables('modelPort')]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "storage",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "suffix": {
+            "value": "[variables('suffix')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "14615135070009453280"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string"
+            },
+            "suffix": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "documentsContainerName": "documents",
+            "fileShareName": "appdata"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-05-01",
+              "name": "[format('stfamoffice{0}', parameters('suffix'))]",
+              "location": "[parameters('location')]",
+              "sku": {
+                "name": "Standard_LRS"
+              },
+              "kind": "StorageV2",
+              "properties": {
+                "minimumTlsVersion": "TLS1_2",
+                "supportsHttpsTrafficOnly": true,
+                "allowBlobPublicAccess": false,
+                "allowSharedKeyAccess": true,
+                "encryption": {
+                  "services": {
+                    "blob": {
+                      "enabled": true
+                    },
+                    "file": {
+                      "enabled": true
+                    }
+                  },
+                  "keySource": "Microsoft.Storage"
+                }
+              }
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/blobServices",
+              "apiVersion": "2023-05-01",
+              "name": "[format('{0}/{1}', format('stfamoffice{0}', parameters('suffix')), 'default')]",
+              "properties": {
+                "deleteRetentionPolicy": {
+                  "enabled": true,
+                  "days": 30
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', format('stfamoffice{0}', parameters('suffix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+              "apiVersion": "2023-05-01",
+              "name": "[format('{0}/{1}/{2}', format('stfamoffice{0}', parameters('suffix')), 'default', variables('documentsContainerName'))]",
+              "properties": {
+                "publicAccess": "None"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts/blobServices', format('stfamoffice{0}', parameters('suffix')), 'default')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/fileServices",
+              "apiVersion": "2023-05-01",
+              "name": "[format('{0}/{1}', format('stfamoffice{0}', parameters('suffix')), 'default')]",
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', format('stfamoffice{0}', parameters('suffix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/fileServices/shares",
+              "apiVersion": "2023-05-01",
+              "name": "[format('{0}/{1}/{2}', format('stfamoffice{0}', parameters('suffix')), 'default', variables('fileShareName'))]",
+              "properties": {
+                "shareQuota": 10
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts/fileServices', format('stfamoffice{0}', parameters('suffix')), 'default')]"
+              ]
+            }
+          ],
+          "outputs": {
+            "accountName": {
+              "type": "string",
+              "value": "[format('stfamoffice{0}', parameters('suffix'))]"
+            },
+            "documentsContainerName": {
+              "type": "string",
+              "value": "[variables('documentsContainerName')]"
+            },
+            "fileShareName": {
+              "type": "string",
+              "value": "[variables('fileShareName')]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "app",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "suffix": {
+            "value": "[variables('suffix')]"
+          },
+          "appImage": {
+            "value": "[parameters('appImage')]"
+          },
+          "appsSubnetId": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'network'), '2025-04-01').outputs.appsSubnetId.value]"
+          },
+          "modelSubnetId": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'network'), '2025-04-01').outputs.modelSubnetId.value]"
+          },
+          "modelPrivateIp": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'network'), '2025-04-01').outputs.modelPrivateIp.value]"
+          },
+          "storageAccountName": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'storage'), '2025-04-01').outputs.accountName.value]"
+          },
+          "fileShareName": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'storage'), '2025-04-01').outputs.fileShareName.value]"
+          },
+          "documentsContainerName": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'storage'), '2025-04-01').outputs.documentsContainerName.value]"
+          },
+          "modelStartHour": {
+            "value": "[parameters('modelStartHour')]"
+          },
+          "modelMaxHours": {
+            "value": "[parameters('modelMaxHours')]"
+          },
+          "timeZone": {
+            "value": "[parameters('timeZone')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "8129496595232118457"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string"
+            },
+            "suffix": {
+              "type": "string"
+            },
+            "appImage": {
+              "type": "string"
+            },
+            "appsSubnetId": {
+              "type": "string"
+            },
+            "modelSubnetId": {
+              "type": "string"
+            },
+            "modelPrivateIp": {
+              "type": "string"
+            },
+            "storageAccountName": {
+              "type": "string"
+            },
+            "fileShareName": {
+              "type": "string"
+            },
+            "documentsContainerName": {
+              "type": "string"
+            },
+            "modelStartHour": {
+              "type": "int"
+            },
+            "modelMaxHours": {
+              "type": "int"
+            },
+            "timeZone": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "modelVmName": "vm-model",
+            "modelTag": "qwen3.8:27b-q8_0",
+            "roles": {
+              "virtualMachineContributor": "9980e02c-c2be-4d73-94e8-173b1dc7cf3c",
+              "storageBlobDataContributor": "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+              "apiVersion": "2023-01-31",
+              "name": "id-family-office-app",
+              "location": "[parameters('location')]"
+            },
+            {
+              "type": "Microsoft.OperationalInsights/workspaces",
+              "apiVersion": "2023-09-01",
+              "name": "[format('log-family-office-{0}', parameters('suffix'))]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "sku": {
+                  "name": "PerGB2018"
+                },
+                "retentionInDays": 30
+              }
+            },
+            {
+              "type": "Microsoft.App/managedEnvironments",
+              "apiVersion": "2024-03-01",
+              "name": "cae-family-office",
+              "location": "[parameters('location')]",
+              "properties": {
+                "vnetConfiguration": {
+                  "infrastructureSubnetId": "[parameters('appsSubnetId')]",
+                  "internal": false
+                },
+                "workloadProfiles": [
+                  {
+                    "name": "Consumption",
+                    "workloadProfileType": "Consumption"
+                  }
+                ],
+                "appLogsConfiguration": {
+                  "destination": "log-analytics",
+                  "logAnalyticsConfiguration": {
+                    "customerId": "[reference(resourceId('Microsoft.OperationalInsights/workspaces', format('log-family-office-{0}', parameters('suffix'))), '2023-09-01').customerId]",
+                    "sharedKey": "[listKeys(resourceId('Microsoft.OperationalInsights/workspaces', format('log-family-office-{0}', parameters('suffix'))), '2023-09-01').primarySharedKey]"
+                  }
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.OperationalInsights/workspaces', format('log-family-office-{0}', parameters('suffix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.App/managedEnvironments/storages",
+              "apiVersion": "2024-03-01",
+              "name": "[format('{0}/{1}', 'cae-family-office', 'appdata')]",
+              "properties": {
+                "azureFile": {
+                  "accountName": "[parameters('storageAccountName')]",
+                  "accountKey": "[listKeys(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), '2023-05-01').keys[0].value]",
+                  "shareName": "[parameters('fileShareName')]",
+                  "accessMode": "ReadWrite"
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.App/managedEnvironments', 'cae-family-office')]"
+              ]
+            },
+            {
+              "type": "Microsoft.App/containerApps",
+              "apiVersion": "2024-03-01",
+              "name": "family-office-app",
+              "location": "[parameters('location')]",
+              "identity": {
+                "type": "UserAssigned",
+                "userAssignedIdentities": {
+                  "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'))]": {}
+                }
+              },
+              "properties": {
+                "environmentId": "[resourceId('Microsoft.App/managedEnvironments', 'cae-family-office')]",
+                "workloadProfileName": "Consumption",
+                "configuration": {
+                  "ingress": {
+                    "external": true,
+                    "targetPort": 4310,
+                    "transport": "auto",
+                    "allowInsecure": false
+                  }
+                },
+                "template": {
+                  "containers": [
+                    {
+                      "name": "app",
+                      "image": "[parameters('appImage')]",
+                      "resources": {
+                        "cpu": "[json('0.5')]",
+                        "memory": "1Gi"
+                      },
+                      "env": [
+                        {
+                          "name": "HOST",
+                          "value": "0.0.0.0"
+                        },
+                        {
+                          "name": "PORT",
+                          "value": "4310"
+                        },
+                        {
+                          "name": "DB_FILE",
+                          "value": "/data/family-office.db"
+                        },
+                        {
+                          "name": "DEMO_DATA",
+                          "value": "off"
+                        },
+                        {
+                          "name": "AZURE_CLIENT_ID",
+                          "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'), '2023-01-31').clientId]"
+                        },
+                        {
+                          "name": "AZURE_SUBSCRIPTION_ID",
+                          "value": "[subscription().subscriptionId]"
+                        },
+                        {
+                          "name": "AZURE_RESOURCE_GROUP",
+                          "value": "[resourceGroup().name]"
+                        },
+                        {
+                          "name": "AZURE_LOCATION",
+                          "value": "[parameters('location')]"
+                        },
+                        {
+                          "name": "MODEL_VM_NAME",
+                          "value": "[variables('modelVmName')]"
+                        },
+                        {
+                          "name": "MODEL_SUBNET_ID",
+                          "value": "[parameters('modelSubnetId')]"
+                        },
+                        {
+                          "name": "MODEL_PRIVATE_IP",
+                          "value": "[parameters('modelPrivateIp')]"
+                        },
+                        {
+                          "name": "MODEL_START_HOUR",
+                          "value": "[string(parameters('modelStartHour'))]"
+                        },
+                        {
+                          "name": "MODEL_MAX_HOURS",
+                          "value": "[string(parameters('modelMaxHours'))]"
+                        },
+                        {
+                          "name": "MODEL_TIME_ZONE",
+                          "value": "[parameters('timeZone')]"
+                        },
+                        {
+                          "name": "EXTRACTION_BASE_URL",
+                          "value": "[format('http://{0}:11434/v1', parameters('modelPrivateIp'))]"
+                        },
+                        {
+                          "name": "EXTRACTION_MODEL",
+                          "value": "[variables('modelTag')]"
+                        },
+                        {
+                          "name": "DOCUMENTS_URL",
+                          "value": "[format('{0}{1}', reference(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), '2023-05-01').primaryEndpoints.blob, parameters('documentsContainerName'))]"
+                        }
+                      ],
+                      "volumeMounts": [
+                        {
+                          "volumeName": "appdata",
+                          "mountPath": "/data"
+                        }
+                      ]
+                    }
+                  ],
+                  "volumes": [
+                    {
+                      "name": "appdata",
+                      "storageType": "AzureFile",
+                      "storageName": "appdata",
+                      "mountOptions": "nobrl"
+                    }
+                  ],
+                  "scale": {
+                    "minReplicas": 1,
+                    "maxReplicas": 1
+                  }
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.App/managedEnvironments/storages', 'cae-family-office', 'appdata')]",
+                "[resourceId('Microsoft.App/managedEnvironments', 'cae-family-office')]",
+                "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "name": "[guid(resourceGroup().id, resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'), variables('roles').virtualMachineContributor)]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'), '2023-01-31').principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles').virtualMachineContributor)]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]",
+              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'), variables('roles').storageBlobDataContributor)]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'), '2023-01-31').principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles').storageBlobDataContributor)]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app')]"
+              ]
+            }
+          ],
+          "outputs": {
+            "appName": {
+              "type": "string",
+              "value": "family-office-app"
+            },
+            "appFqdn": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.App/containerApps', 'family-office-app'), '2024-03-01').configuration.ingress.fqdn]"
+            },
+            "identityPrincipalId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'), '2023-01-31').principalId]"
+            },
+            "modelVmName": {
+              "type": "string",
+              "value": "[variables('modelVmName')]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deployments', 'network')]",
+        "[resourceId('Microsoft.Resources/deployments', 'storage')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "sign-in",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "suffix": {
+            "value": "[variables('suffix')]"
+          },
+          "appName": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'app'), '2025-04-01').outputs.appName.value]"
+          },
+          "appFqdn": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'app'), '2025-04-01').outputs.appFqdn.value]"
+          },
+          "accessEmails": {
+            "value": "[variables('cleanEmails')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "languageVersion": "2.0",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "11027491252047232810"
+            }
+          },
+          "parameters": {
+            "suffix": {
+              "type": "string"
+            },
+            "appName": {
+              "type": "string"
+            },
+            "appFqdn": {
+              "type": "string"
+            },
+            "accessEmails": {
+              "type": "array"
+            }
+          },
+          "variables": {
+            "defaultAccessRoleId": "00000000-0000-0000-0000-000000000000"
+          },
+          "imports": {
+            "microsoftGraphV1": {
+              "provider": "MicrosoftGraph",
+              "version": "1.0.0"
+            }
+          },
+          "resources": {
+            "registration": {
+              "import": "microsoftGraphV1",
+              "type": "Microsoft.Graph/applications@v1.0",
+              "properties": {
+                "uniqueName": "[format('family-office-app-{0}', parameters('suffix'))]",
+                "displayName": "Family office app",
+                "signInAudience": "AzureADMyOrg",
+                "web": {
+                  "redirectUris": [
+                    "[format('https://{0}/.auth/login/aad/callback', parameters('appFqdn'))]"
+                  ],
+                  "implicitGrantSettings": {
+                    "enableIdTokenIssuance": true
+                  }
+                }
+              }
+            },
+            "servicePrincipal": {
+              "import": "microsoftGraphV1",
+              "type": "Microsoft.Graph/servicePrincipals@v1.0",
+              "properties": {
+                "appId": "[reference('registration').appId]",
+                "appRoleAssignmentRequired": true
+              },
+              "dependsOn": [
+                "registration"
+              ]
+            },
+            "deployerAccess": {
+              "import": "microsoftGraphV1",
+              "type": "Microsoft.Graph/appRoleAssignedTo@v1.0",
+              "properties": {
+                "appRoleId": "[variables('defaultAccessRoleId')]",
+                "principalId": "[deployer().objectId]",
+                "resourceId": "[reference('servicePrincipal').id]"
+              },
+              "dependsOn": [
+                "servicePrincipal"
+              ]
+            },
+            "people": {
+              "copy": {
+                "name": "people",
+                "count": "[length(parameters('accessEmails'))]"
+              },
+              "existing": true,
+              "import": "microsoftGraphV1",
+              "type": "Microsoft.Graph/users@v1.0",
+              "properties": {
+                "userPrincipalName": "[parameters('accessEmails')[copyIndex()]]"
+              }
+            },
+            "peopleAccess": {
+              "copy": {
+                "name": "peopleAccess",
+                "count": "[length(parameters('accessEmails'))]"
+              },
+              "import": "microsoftGraphV1",
+              "type": "Microsoft.Graph/appRoleAssignedTo@v1.0",
+              "properties": {
+                "appRoleId": "[variables('defaultAccessRoleId')]",
+                "principalId": "[reference(format('people[{0}]', copyIndex())).id]",
+                "resourceId": "[reference('servicePrincipal').id]"
+              },
+              "dependsOn": [
+                "[format('people[{0}]', copyIndex())]",
+                "servicePrincipal"
+              ]
+            },
+            "containerApp": {
+              "existing": true,
+              "type": "Microsoft.App/containerApps",
+              "apiVersion": "2024-03-01",
+              "name": "[parameters('appName')]"
+            },
+            "auth": {
+              "type": "Microsoft.App/containerApps/authConfigs",
+              "apiVersion": "2024-03-01",
+              "name": "[format('{0}/{1}', parameters('appName'), 'current')]",
+              "properties": {
+                "platform": {
+                  "enabled": true
+                },
+                "globalValidation": {
+                  "unauthenticatedClientAction": "RedirectToLoginPage",
+                  "redirectToProvider": "azureactivedirectory"
+                },
+                "identityProviders": {
+                  "azureActiveDirectory": {
+                    "enabled": true,
+                    "registration": {
+                      "clientId": "[reference('registration').appId]",
+                      "openIdIssuer": "[format('{0}{1}/v2.0', environment().authentication.loginEndpoint, tenant().tenantId)]"
+                    },
+                    "validation": {
+                      "allowedAudiences": [
+                        "[format('api://{0}', reference('registration').appId)]",
+                        "[reference('registration').appId]"
+                      ]
+                    }
+                  }
+                }
+              },
+              "dependsOn": [
+                "registration"
+              ]
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deployments', 'app')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "schedule",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "suffix": {
+            "value": "[variables('suffix')]"
+          },
+          "vmName": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'app'), '2025-04-01').outputs.modelVmName.value]"
+          },
+          "stopHour": {
+            "value": "[mod(add(parameters('modelStartHour'), parameters('modelMaxHours')), 24)]"
+          },
+          "timeZone": {
+            "value": "[parameters('timeZoneWindows')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "11816696396822387227"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string"
+            },
+            "suffix": {
+              "type": "string"
+            },
+            "vmName": {
+              "type": "string"
+            },
+            "stopHour": {
+              "type": "int"
+            },
+            "timeZone": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "virtualMachineContributor": "9980e02c-c2be-4d73-94e8-173b1dc7cf3c",
+            "vmUrl": "[format('{0}subscriptions/{1}/resourceGroups/{2}/providers/Microsoft.Compute/virtualMachines/{3}', environment().resourceManager, subscription().subscriptionId, resourceGroup().name, parameters('vmName'))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Logic/workflows",
+              "apiVersion": "2019-05-01",
+              "name": "[format('logic-model-stop-{0}', parameters('suffix'))]",
+              "location": "[parameters('location')]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "state": "Enabled",
+                "definition": {
+                  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+                  "contentVersion": "1.0.0.0",
+                  "triggers": {
+                    "Every_day": {
+                      "type": "Recurrence",
+                      "recurrence": {
+                        "frequency": "Day",
+                        "interval": 1,
+                        "timeZone": "[parameters('timeZone')]",
+                        "schedule": {
+                          "hours": [
+                            "[parameters('stopHour')]"
+                          ],
+                          "minutes": [
+                            0
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "actions": {
+                    "Stop_model_server": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "POST",
+                        "uri": "[format('{0}/deallocate?api-version=2024-07-01', variables('vmUrl'))]",
+                        "authentication": {
+                          "type": "ManagedServiceIdentity",
+                          "audience": "[environment().resourceManager]"
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "name": "[guid(resourceGroup().id, resourceId('Microsoft.Logic/workflows', format('logic-model-stop-{0}', parameters('suffix'))), variables('virtualMachineContributor'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Logic/workflows', format('logic-model-stop-{0}', parameters('suffix'))), '2019-05-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('virtualMachineContributor'))]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Logic/workflows', format('logic-model-stop-{0}', parameters('suffix')))]"
+              ]
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deployments', 'app')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "quota-role",
+      "subscriptionId": "[subscription().subscriptionId]",
+      "location": "[resourceGroup().location]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "principalId": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'app'), '2025-04-01').outputs.identityPrincipalId.value]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "7339176301279649052"
+            }
+          },
+          "parameters": {
+            "principalId": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "quotaRequestOperator": "0e5f05e5-9ab9-446b-b98d-1e2157c94125"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "name": "[guid(subscription().id, parameters('principalId'), variables('quotaRequestOperator'))]",
+              "properties": {
+                "principalId": "[parameters('principalId')]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('quotaRequestOperator'))]"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deployments', 'app')]"
+      ]
+    }
+  ],
+  "outputs": {
+    "appUrl": {
+      "type": "string",
+      "value": "[format('https://{0}', reference(resourceId('Microsoft.Resources/deployments', 'app'), '2025-04-01').outputs.appFqdn.value)]"
+    },
+    "nextStep": {
+      "type": "string",
+      "value": "Open the app link and sign in. The Setup screen shows the GPU quota request and the model server as they progress."
+    }
+  }
+}
