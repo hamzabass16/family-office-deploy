@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/0.1.2-preview/CreateUIDefinition.MultiVm.json#",
+  "handler": "Microsoft.Azure.CreateUIDef",
+  "version": "0.1.2-preview",
+  "parameters": {
+    "config": {
+      "basics": {
+        "description": "Sets up the family office app in your own Azure subscription. Everything, including the AI model that reads statements, runs inside this subscription. Sign in as someone with Owner rights on the subscription. It takes about 15 minutes.",
+        "resourceGroup": {
+          "allowExisting": false
+        },
+        "location": {
+          "label": "Region",
+          "toolTip": "West Europe is recommended. The GPU model server needs a region that offers NC A100 v4 machines.",
+          "resourceTypes": [
+            "Microsoft.App/containerApps",
+            "Microsoft.Compute/virtualMachines"
+          ]
+        }
+      }
+    },
+    "basics": [
+      {
+        "name": "accessEmails",
+        "type": "Microsoft.Common.TextBox",
+        "label": "Who gets access",
+        "placeholder": "anna@office.com, omar@office.com",
+        "toolTip": "Microsoft 365 email addresses of the people who may open the app, separated by commas. You always get access. You can add people later in Microsoft Entra, under Enterprise applications, Family office app, Users and groups.",
+        "multiLine": true,
+        "constraints": {
+          "required": false,
+          "regex": "^\\s*([^,@\\s]+@[^,@\\s]+\\.[^,@\\s]+\\s*(,\\s*[^,@\\s]+@[^,@\\s]+\\.[^,@\\s]+\\s*)*)?$",
+          "validationMessage": "Email addresses separated by commas."
+        }
+      },
+      {
+        "name": "costNote",
+        "type": "Microsoft.Common.InfoBox",
+        "options": {
+          "style": "Info",
+          "text": "Expected cost: about EUR 70 to 85 a month. The GPU model server runs about 2 hours a night and is switched off the rest of the time. The app asks Azure for the GPU quota itself; if Azure wants a person to approve it, the app's Setup screen shows the one step to take."
+        }
+      }
+    ],
+    "steps": [],
+    "outputs": {
+      "location": "[location()]",
+      "accessEmails": "[split(replace(replace(basics('accessEmails'), ' ', ''), '\n', ''), ',')]"
+    }
+  }
+}
