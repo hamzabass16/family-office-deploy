@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "11986499343651941973"
+      "templateHash": "14181443377975441923"
     }
   },
   "parameters": {
@@ -21,6 +21,13 @@
       "defaultValue": [],
       "metadata": {
         "description": "Email addresses (Microsoft 365 sign-in names) of the people who may open the app. The person deploying always gets access."
+      }
+    },
+    "intakeMailbox": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Mailbox statements arrive in, for example the principal's business address. The app reads it, taking only mail from senders listed in the app. Leave empty to turn email intake off."
       }
     },
     "modelStartHour": {
@@ -366,6 +373,9 @@
           "appImage": {
             "value": "[parameters('appImage')]"
           },
+          "intakeMailbox": {
+            "value": "[parameters('intakeMailbox')]"
+          },
           "appsSubnetId": {
             "value": "[reference(resourceId('Microsoft.Resources/deployments', 'network'), '2025-04-01').outputs.appsSubnetId.value]"
           },
@@ -401,7 +411,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "8129496595232118457"
+              "templateHash": "8941312847971246206"
             }
           },
           "parameters": {
@@ -412,6 +422,9 @@
               "type": "string"
             },
             "appImage": {
+              "type": "string"
+            },
+            "intakeMailbox": {
               "type": "string"
             },
             "appsSubnetId": {
@@ -566,6 +579,10 @@
                           "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'), '2023-01-31').clientId]"
                         },
                         {
+                          "name": "AZURE_PRINCIPAL_ID",
+                          "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'), '2023-01-31').principalId]"
+                        },
+                        {
                           "name": "AZURE_SUBSCRIPTION_ID",
                           "value": "[subscription().subscriptionId]"
                         },
@@ -608,6 +625,10 @@
                         {
                           "name": "EXTRACTION_MODEL",
                           "value": "[variables('modelTag')]"
+                        },
+                        {
+                          "name": "INTAKE_MAILBOX",
+                          "value": "[parameters('intakeMailbox')]"
                         },
                         {
                           "name": "DOCUMENTS_URL",
@@ -678,6 +699,10 @@
             "appFqdn": {
               "type": "string",
               "value": "[reference(resourceId('Microsoft.App/containerApps', 'family-office-app'), '2024-03-01').configuration.ingress.fqdn]"
+            },
+            "identityClientId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id-family-office-app'), '2023-01-31').clientId]"
             },
             "identityPrincipalId": {
               "type": "string",
@@ -1050,6 +1075,14 @@
     "appUrl": {
       "type": "string",
       "value": "[format('https://{0}', reference(resourceId('Microsoft.Resources/deployments', 'app'), '2025-04-01').outputs.appFqdn.value)]"
+    },
+    "appIdentityApplicationId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Resources/deployments', 'app'), '2025-04-01').outputs.identityClientId.value]"
+    },
+    "appIdentityObjectId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Resources/deployments', 'app'), '2025-04-01').outputs.identityPrincipalId.value]"
     },
     "nextStep": {
       "type": "string",
