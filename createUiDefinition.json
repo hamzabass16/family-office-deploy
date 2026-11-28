@@ -34,18 +34,31 @@
         }
       },
       {
+        "name": "intakeMailbox",
+        "type": "Microsoft.Common.TextBox",
+        "label": "Mailbox statements arrive in (optional)",
+        "placeholder": "name@office.com",
+        "toolTip": "The business email address that banks and fund administrators send statements to, for example the principal's own address. The app only reads it, and only takes mail from the senders you list later on its Review queue screen. Leave empty to upload statements by hand. After the deploy, an Exchange admin runs one short step so the app can read this mailbox and no other; the app's Setup screen shows it.",
+        "constraints": {
+          "required": false,
+          "regex": "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+          "validationMessage": "One email address."
+        }
+      },
+      {
         "name": "costNote",
         "type": "Microsoft.Common.InfoBox",
         "options": {
           "style": "Info",
-          "text": "Expected cost: about EUR 70 to 85 a month. The GPU model server runs about 2 hours a night and is switched off the rest of the time. The app asks Azure for the GPU quota itself; if Azure wants a person to approve it, the app's Setup screen shows the one step to take."
+          "text": "Expected cost: about EUR 35 to 50 a month, billed to this subscription. The GPU model server runs as a lower-priced Spot machine for a short time on nights with documents and is switched off the rest of the time. The app asks Azure for the GPU quota itself; if Azure wants a person to approve it, the app's Setup screen shows the one step to take."
         }
       }
     ],
     "steps": [],
     "outputs": {
       "location": "[location()]",
-      "accessEmails": "[split(replace(replace(basics('accessEmails'), ' ', ''), '\n', ''), ',')]"
+      "accessEmails": "[split(replace(replace(basics('accessEmails'), ' ', ''), '\n', ''), ',')]",
+      "intakeMailbox": "[basics('intakeMailbox')]"
     }
   }
 }

@@ -23,6 +23,9 @@ param location string = resourceGroup().location
 @description('Email addresses (Microsoft 365 sign-in names) of the people who may open the app. The person deploying always gets access.')
 param accessEmails array = []
 
+@description('Mailbox statements arrive in, for example the principal\'s business address. The app reads it, taking only mail from senders listed in the app. Leave empty to turn email intake off.')
+param intakeMailbox string = ''
+
 @description('Hour of the day, office time, when the model server starts to read the day\'s documents.')
 @minValue(0)
 @maxValue(23)
@@ -69,6 +72,7 @@ module app 'modules/app.bicep' = {
     location: location
     suffix: suffix
     appImage: appImage
+    intakeMailbox: intakeMailbox
     appsSubnetId: network.outputs.appsSubnetId
     modelSubnetId: network.outputs.modelSubnetId
     modelPrivateIp: network.outputs.modelPrivateIp
@@ -112,4 +116,7 @@ module quotaRole 'modules/quota-role.bicep' = {
 }
 
 output appUrl string = 'https://${app.outputs.appFqdn}'
+// For the one-time Exchange Online step that limits the app to the intake mailbox
+output appIdentityApplicationId string = app.outputs.identityClientId
+output appIdentityObjectId string = app.outputs.identityPrincipalId
 output nextStep string = 'Open the app link and sign in. The Setup screen shows the GPU quota request and the model server as they progress.'

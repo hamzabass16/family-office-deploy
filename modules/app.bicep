@@ -3,6 +3,7 @@
 param location string
 param suffix string
 param appImage string
+param intakeMailbox string
 param appsSubnetId string
 param modelSubnetId string
 param modelPrivateIp string
@@ -120,6 +121,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'DEMO_DATA', value: 'off' }
             // What the setup worker needs to find and create its resources
             { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
+            { name: 'AZURE_PRINCIPAL_ID', value: identity.properties.principalId }
             { name: 'AZURE_SUBSCRIPTION_ID', value: subscription().subscriptionId }
             { name: 'AZURE_RESOURCE_GROUP', value: resourceGroup().name }
             { name: 'AZURE_LOCATION', value: location }
@@ -132,6 +134,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             // Read by the extraction pipeline: the model server's OpenAI-compatible endpoint (Ollama)
             { name: 'EXTRACTION_BASE_URL', value: 'http://${modelPrivateIp}:11434/v1' }
             { name: 'EXTRACTION_MODEL', value: modelTag }
+            // Email intake reads this one mailbox; empty turns it off
+            { name: 'INTAKE_MAILBOX', value: intakeMailbox }
             { name: 'DOCUMENTS_URL', value: '${storageAccount.properties.primaryEndpoints.blob}${documentsContainerName}' }
           ]
           volumeMounts: [
@@ -183,5 +187,6 @@ resource blobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 
 output appName string = app.name
 output appFqdn string = app.properties.configuration.ingress.fqdn
+output identityClientId string = identity.properties.clientId
 output identityPrincipalId string = identity.properties.principalId
 output modelVmName string = modelVmName

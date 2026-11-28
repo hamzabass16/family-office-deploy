@@ -2,7 +2,7 @@
 //
 // The app starts the model server when documents are waiting and stops it when they are
 // read (server/azure/setup.js). If the app were down at that moment, a GPU server would keep
-// running at about EUR 4.30 an hour. This Logic App (consumption plan, one action a day,
+// running at EUR 0.87 an hour as Spot, or EUR 4.29 on a regular fallback night. This Logic App (consumption plan, one action a day,
 // cents a month) deallocates it every day at the end of the run window, whatever happened.
 // Until the app has created the model server, the stop step fails harmlessly.
 
