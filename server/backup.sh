@@ -1,12 +1,12 @@
 #!/bin/bash
-# Nightly backup of the app's data on the server, the same way the Mac does it:
+# Nightly backup of the app's data on the server, inside the encrypted area, the same way the Mac does it:
 # the database is copied with SQLite's own backup command (safe while the app runs) and
 # checked, documents are hard links to the previous backup, and the newest 30 are kept.
 # The office's Mac pulls the newest one each day (pull-from-server.sh) and keeps its
 # encrypted copy in Google Drive as before.
 set -euo pipefail
-DATA=/opt/family-office/data
-DEST=/opt/family-office/backups
+DATA=/opt/family-office/vault/data
+DEST=/opt/family-office/vault/backups
 KEEP=30
 STAMP=$(date +%Y-%m-%d_%H%M)
 [ -f "$DATA/family-office.db" ] || { echo "No database yet, nothing to back up"; exit 0; }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets up the family office app on a fresh Ubuntu 24.04 server (a small VPS such as Hostinger KVM 2).
+# Sets up the family office app on a fresh Ubuntu 24.04 server (a small cloud server such as Hetzner CX33).
 # The model does not run here: the app sends documents over the private network to Ollama on
 # the office's own computer, and they wait in the queue while that computer is asleep.
 #
@@ -10,6 +10,8 @@
 # Afterwards nothing on this server is reachable from the internet. People reach the app at
 # https://<this server's Tailscale name>, only from devices in the office's private network,
 # and you log in to the server with `tailscale ssh root@<name>` instead of a password.
+# The app's data lives in an encrypted area whose key stays on the office's Mac (vault.sh);
+# the app starts once the Mac has opened that area (README, step 3).
 set -euo pipefail
 
 MODEL_HOST="${1:?Give the Tailscale name of the computer that runs Ollama}"
@@ -21,7 +23,7 @@ echo "1/6 Security updates, installed automatically from now on"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get upgrade -yq
-apt-get install -yq unattended-upgrades ufw sqlite3 docker.io docker-compose-v2 curl
+apt-get install -yq unattended-upgrades ufw sqlite3 docker.io docker-compose-v2 curl cryptsetup clamav
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
 echo "2/6 Tailscale. Open the link it prints and sign in with the office's personal Tailscale account"
@@ -32,7 +34,7 @@ echo "This server is $TS_NAME"
 
 echo "3/6 Firewall: nothing in from the internet, everything in over Tailscale"
 # Tailscale is up at this point, so closing the public SSH port cannot lock you out.
-# If it ever does, Hostinger's browser terminal in hPanel still reaches the server.
+# If it ever does, the hosting company's browser console (Hetzner: Console in the Cloud Console) still reaches the server.
 ufw --force reset
 ufw default deny incoming
 ufw default allow outgoing
@@ -40,10 +42,12 @@ ufw allow in on tailscale0
 ufw allow 41641/udp comment 'Tailscale direct connections'
 ufw --force enable
 
-echo "4/6 The app, listening on this server only"
-mkdir -p "$HOME_DIR/data/documents" "$HOME_DIR/backups"
-chown -R 1000:1000 "$HOME_DIR/data"   # the app runs as the image's user "node" (uid 1000)
-chmod 700 "$HOME_DIR/data" "$HOME_DIR/backups"
+echo "4/6 The app, listening on this server only, its data in the encrypted area"
+mkdir -p "$HOME_DIR/vault"
+chmod 000 "$HOME_DIR/vault"
+chattr +i "$HOME_DIR/vault"    # while the area is locked, nothing can be written to the plain disk underneath
+install -m 700 "$(dirname "$0")/vault.sh" "$HOME_DIR/vault.sh"
+install -m 700 "$(dirname "$0")/offload.sh" "$HOME_DIR/offload.sh"
 cat > "$HOME_DIR/compose.yml" <<YML
 services:
   app:
@@ -59,20 +63,27 @@ services:
       EXTRACTION_BASE_URL: http://$MODEL_HOST:11434/v1
       EXTRACTION_MODEL: $MODEL
     volumes:
-      - $HOME_DIR/data:/data
+      # Refuses to start if the encrypted area is not open, instead of writing to the plain disk
+      - type: bind
+        source: $HOME_DIR/vault/data
+        target: /data
+        bind:
+          create_host_path: false
     restart: unless-stopped
 YML
-docker compose -f "$HOME_DIR/compose.yml" up -d
+docker pull -q "$IMAGE"
 
 echo "5/6 Private HTTPS address for the app"
 tailscale serve --bg --https=443 http://127.0.0.1:4310
 
-echo "6/6 Nightly backup at 03:00, then the newest app version"
+echo "6/6 Nightly at 03:00: backup, virus scan of the documents, then the newest app version"
 install -m 700 "$(dirname "$0")/backup.sh" "$HOME_DIR/backup.sh"
+systemctl enable --now clamav-freshclam
 cat > /etc/cron.d/family-office <<CRON
-0 3 * * * root $HOME_DIR/backup.sh && docker compose -f $HOME_DIR/compose.yml pull -q && docker compose -f $HOME_DIR/compose.yml up -d
+0 3 * * * root mountpoint -q $HOME_DIR/vault && $HOME_DIR/backup.sh && clamscan -r -i --no-summary $HOME_DIR/vault/data/documents >> /var/log/family-office-scan.log; docker compose -f $HOME_DIR/compose.yml pull -q && mountpoint -q $HOME_DIR/vault && docker compose -f $HOME_DIR/compose.yml up -d
 CRON
 
 echo
-echo "Done. The app is at https://$TS_NAME (only from devices in your Tailscale network)."
+echo "Done. Next, from the Mac: make the encrypted area (README, step 3). Then the app is at"
+echo "https://$TS_NAME, only from devices in your Tailscale network."
 echo "It reads documents with $MODEL at http://$MODEL_HOST:11434 whenever that computer is online."
